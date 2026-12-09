@@ -1,0 +1,18 @@
+{
+  "name": "sendasorg",
+  "interface": { "displayName": "Sendas" },
+  "plugins": [
+    {
+      "name": "cheque",
+      "source": { "source": "url", "url": "https://github.com/sendasorg/cheque.git", "ref": "v0.2.1", "path": "plugins/cheque" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Developer Tools"
+    },
+    {
+      "name": "sendasorg-skills",
+      "source": { "source": "url", "url": "https://github.com/sendasorg/skills.git", "ref": "v1.0.5" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Developer Tools"
+    }
+  ]
+}

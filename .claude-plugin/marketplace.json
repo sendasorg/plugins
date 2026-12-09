@@ -1,0 +1,35 @@
+{
+  "name": "sendasorg",
+  "description": "Sendas's plugins. Each one lives in its own repository and is pinned here to a release tag.",
+  "owner": {
+    "name": "Sendas"
+  },
+  "plugins": [
+    {
+      "name": "cheque",
+      "description": "Deliver an approved Linear issue end to end: contract, approval, cross-harness review, verification evidence and checkpoints.",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/sendasorg/cheque.git",
+        "path": "plugins/cheque",
+        "ref": "v0.2.1"
+      },
+      "author": {
+        "name": "Sendas"
+      },
+      "homepage": "https://github.com/sendasorg/cheque"
+    },
+    {
+      "name": "sendasorg-skills",
+      "description": "Sendas's skills for economic analysis on Honduras and the tools around it: press-mention tracking, the external-feedback registry, and site diagnostics. Private: installs only for members of the sendasorg GitHub organization.",
+      "source": {
+        "source": "github",
+        "repo": "sendasorg/skills",
+        "ref": "v1.0.5"
+      },
+      "author": {
+        "name": "Sendas"
+      }
+    }
+  ]
+}
