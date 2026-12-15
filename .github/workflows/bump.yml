@@ -56,12 +56,15 @@ jobs:
             old=$(jq -r .old_ref <<<"$bump"); new=$(jq -r .new_ref <<<"$bump"); sha=$(jq -r .new_sha <<<"$bump")
             branch="bump/$name"
 
-            # A bump branch someone added commits to is theirs now: leave it alone
-            if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
-              git fetch -q origin "$branch"
-              added=$(git log --format=%ae origin/main..FETCH_HEAD | grep -vcF "41898282+github-actions[bot]@users.noreply.github.com" || true)
+            # A bump branch someone added to or amended is theirs now: leave it
+            # alone. The push below is leased on the commit checked here, so a
+            # push that lands in between makes it fail rather than be overwritten.
+            lease=""
+            if git fetch -q origin "refs/heads/$branch" 2>/dev/null; then
+              lease=$(git rev-parse FETCH_HEAD)
+              added=$(git log --format='%ae%n%ce' "origin/main..$lease" | grep -vcF "41898282+github-actions[bot]@users.noreply.github.com" || true)
               if [ "$added" -gt 0 ]; then
-                echo "::warning::Skipping $name: $branch has commits added by hand. Merge or close its pull request first."
+                echo "::warning::Skipping $name: $branch has commits added or amended by hand. Merge or close its pull request first."
                 continue
               fi
             fi
@@ -69,7 +72,10 @@ jobs:
             git switch -q -C "$branch" origin/main
             python3 scripts/bump.py --apply "$name" "$new" "$sha"
             git commit -q -am "Bump $name to $new"
-            git push -q --force origin "$branch"
+            if ! git push -q --force-with-lease="refs/heads/$branch:$lease" origin "$branch"; then
+              echo "::warning::Skipping $name: $branch changed while this run was updating it."
+              continue
+            fi
 
             # What the release changes in the plugin, hooks and MCP servers in full
             repo=${url#https://github.com/}; repo=${repo%.git}
@@ -87,6 +93,15 @@ jobs:
                 if [ "$(wc -l <<<"$hooks")" -gt 400 ]; then
                   hooks="$(head -400 <<<"$hooks")
           (Truncated to the first 400 lines; see the release diff for the rest.)"
+                fi
+                # GitHub caps a pull request body at 65,536 characters
+                if [ "${#stat}" -gt 8000 ]; then
+                  stat="${stat:0:8000}
+          (Truncated; see the release diff for every file.)"
+                fi
+                if [ "${#hooks}" -gt 50000 ]; then
+                  hooks="${hooks:0:50000}
+          (Truncated; see the release diff for the rest.)"
                 fi
                 hooks=${hooks:-No changes.}
               else
