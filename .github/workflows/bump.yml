@@ -50,11 +50,16 @@ jobs:
           git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bot="41898282+github-actions[bot]@users.noreply.github.com"
+          # Commits on a branch that anyone but this workflow wrote or amended
+          hand_made() { git log --format='%ae%n%ce' "origin/main..$1" | grep -Fvxc "$bot" || true; }
           while IFS= read -r bump; do
             [ -n "$bump" ] || continue
             name=$(jq -r .name <<<"$bump"); url=$(jq -r .url <<<"$bump"); path=$(jq -r .path <<<"$bump")
             old=$(jq -r .old_ref <<<"$bump"); new=$(jq -r .new_ref <<<"$bump"); sha=$(jq -r .new_sha <<<"$bump")
-            branch="bump/$name"
+            # One branch per release, so a newer one gets its own pull request
+            # and replaces the older one below instead of rewriting it
+            branch="bump/$name/$new"
 
             # A bump branch someone added to or amended is theirs now: leave it
             # alone. The push below is leased on the commit checked here, so a
@@ -62,8 +67,7 @@ jobs:
             lease=""
             if git fetch -q origin "refs/heads/$branch" 2>/dev/null; then
               lease=$(git rev-parse FETCH_HEAD)
-              added=$(git log --format='%ae%n%ce' "origin/main..$lease" | grep -Fvxc "41898282+github-actions[bot]@users.noreply.github.com" || true)
-              if [ "$added" -gt 0 ]; then
+              if [ "$(hand_made "$lease")" -gt 0 ]; then
                 echo "::warning::Skipping $name: $branch has commits added or amended by hand. Merge or close its pull request first."
                 continue
               fi
@@ -143,4 +147,17 @@ jobs:
             else
               gh pr create --base main --head "$branch" --title "Bump $name to $new" --body "$body"
             fi
+
+            # Close this workflow's older pull requests for the plugin, pointing
+            # to this one. One someone added commits to stays open for them.
+            number=$(gh pr view "$branch" --json number --jq .number)
+            gh pr list --state open --author app/github-actions --limit 100 --json number,headRefName \
+              --jq ".[] | select(.headRefName | startswith(\"bump/$name/\")) | select(.headRefName != \"$branch\") | \"\(.number) \(.headRefName)\"" |
+            while read -r stale stale_branch; do
+              if git fetch -q origin "refs/heads/$stale_branch" 2>/dev/null && [ "$(hand_made FETCH_HEAD)" -gt 0 ]; then
+                gh pr comment "$stale" --body "Superseded by #$number, which moves \`$name\` to \`$new\`. Left open because it has commits added by hand; close it once they're carried over or no longer needed."
+              else
+                gh pr close "$stale" --delete-branch --comment "Superseded by #$number, which moves \`$name\` to \`$new\`."
+              fi
+            done
           done < "$RUNNER_TEMP/bumps.jsonl"
