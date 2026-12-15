@@ -56,6 +56,16 @@ jobs:
             old=$(jq -r .old_ref <<<"$bump"); new=$(jq -r .new_ref <<<"$bump"); sha=$(jq -r .new_sha <<<"$bump")
             branch="bump/$name"
 
+            # A bump branch someone added commits to is theirs now: leave it alone
+            if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+              git fetch -q origin "$branch"
+              added=$(git log --format=%ae origin/main..FETCH_HEAD | grep -vcF "41898282+github-actions[bot]@users.noreply.github.com" || true)
+              if [ "$added" -gt 0 ]; then
+                echo "::warning::Skipping $name: $branch has commits added by hand. Merge or close its pull request first."
+                continue
+              fi
+            fi
+
             git switch -q -C "$branch" origin/main
             python3 scripts/bump.py --apply "$name" "$new" "$sha"
             git commit -q -am "Bump $name to $new"
@@ -70,8 +80,15 @@ jobs:
               if git clone -q --filter=blob:none --no-checkout "$url" "$upstream" \
                 && stat=$(git -C "$upstream" diff --stat "$old" "$new" -- "$scope") \
                 && hooks=$(git -C "$upstream" diff "$old" "$new" -- "$scope/hooks" "$scope/.mcp.json" "$scope/.claude-plugin" "$scope/.codex-plugin"); then
-                stat=$(tail -40 <<<"$stat")
-                hooks=$(head -400 <<<"${hooks:-No changes.}")
+                if [ "$(wc -l <<<"$stat")" -gt 40 ]; then
+                  stat="$(tail -40 <<<"$stat")
+          (Truncated to the last 40 lines; see the release diff for every file.)"
+                fi
+                if [ "$(wc -l <<<"$hooks")" -gt 400 ]; then
+                  hooks="$(head -400 <<<"$hooks")
+          (Truncated to the first 400 lines; see the release diff for the rest.)"
+                fi
+                hooks=${hooks:-No changes.}
               else
                 stat="Comparison unavailable: couldn't diff $old against $new."
                 hooks="Comparison unavailable: couldn't diff $old against $new. Review the release diff instead."
