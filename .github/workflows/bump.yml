@@ -1,0 +1,164 @@
+name: Bump plugins
+
+# Each plugin stays on the release pinned here until someone moves the pin.
+# Once a week this opens one pull request per plugin with a newer release
+# tag, updating ref (and sha, where a plugin is pinned to one) in both
+# marketplaces, with what changed in the plugin's hooks, so the update gets
+# a human look before it reaches anyone.
+
+on:
+  schedule:
+    - cron: "0 13 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: bump-plugins
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      # No persisted credentials: checkout's GITHUB_TOKEN header would take
+      # precedence over PLUGIN_BUMP_TOKEN when reading private plugins.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Find newer releases
+        id: find
+        env:
+          # Optional: a token that can read sendasorg/skills, which is private.
+          # Without it that plugin is skipped and the run says so.
+          PRIVATE_REPOS_TOKEN: ${{ secrets.PLUGIN_BUMP_TOKEN }}
+        run: |
+          if [ -n "$PRIVATE_REPOS_TOKEN" ]; then
+            git config --global url."https://x-access-token:${PRIVATE_REPOS_TOKEN}@github.com/".insteadOf "https://github.com/"
+          fi
+          python3 scripts/bump.py > "$RUNNER_TEMP/bumps.jsonl"
+          cat "$RUNNER_TEMP/bumps.jsonl"
+
+      - name: Open a pull request per plugin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bot="41898282+github-actions[bot]@users.noreply.github.com"
+          # Commits on a branch that anyone but this workflow wrote or amended
+          hand_made() { git log --format='%ae%n%ce' "origin/main..$1" | grep -Fvxc "$bot" || true; }
+          while IFS= read -r bump; do
+            [ -n "$bump" ] || continue
+            name=$(jq -r .name <<<"$bump"); url=$(jq -r .url <<<"$bump"); path=$(jq -r .path <<<"$bump")
+            old=$(jq -r .old_ref <<<"$bump"); from=$(jq -r '.old_sha // .old_ref' <<<"$bump"); new=$(jq -r .new_ref <<<"$bump"); sha=$(jq -r .new_sha <<<"$bump")
+            # One branch per release, so a newer one gets its own pull request
+            # and replaces the older one below instead of rewriting it
+            branch="bump/$name/$new"
+
+            # A bump branch someone added to or amended is theirs now: leave it
+            # alone. The push below is leased on the commit checked here, so a
+            # push that lands in between makes it fail rather than be overwritten.
+            lease=""
+            if git fetch -q origin "refs/heads/$branch" 2>/dev/null; then
+              lease=$(git rev-parse FETCH_HEAD)
+              if [ "$(hand_made "$lease")" -gt 0 ]; then
+                echo "::warning::Skipping $name: $branch has commits added or amended by hand. Merge its pull request, or close it and delete the branch, first."
+                continue
+              fi
+            fi
+
+            git switch -q -C "$branch" origin/main
+            python3 scripts/bump.py --apply "$name" "$new" "$sha"
+            git commit -q -am "Bump $name to $new"
+            if ! git push -q --force-with-lease="refs/heads/$branch:$lease" origin "$branch"; then
+              echo "::warning::Skipping $name: $branch changed while this run was updating it."
+              continue
+            fi
+
+            # What the release changes in the plugin, hooks and MCP servers in full
+            repo=${url#https://github.com/}; repo=${repo%.git}
+            # From the commit actually pinned, where there is one: a tag can be moved
+            compare="https://github.com/$repo/compare/$from...$new"
+            if GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 git ls-remote "$url" HEAD >/dev/null 2>&1; then
+              upstream="$RUNNER_TEMP/upstream-$name"
+              scope="${path:-.}"
+              if git clone -q --filter=blob:none --no-checkout "$url" "$upstream" \
+                && stat=$(git -C "$upstream" diff --stat "$from" "$new" -- "$scope") \
+                && hooks=$(git -C "$upstream" diff "$from" "$new" -- "$scope/hooks" "$scope/.mcp.json" "$scope/.claude-plugin" "$scope/.codex-plugin"); then
+                if [ "$(wc -l <<<"$stat")" -gt 40 ]; then
+                  stat="$(tail -40 <<<"$stat")
+          (Truncated to the last 40 lines; see the release diff for every file.)"
+                fi
+                if [ "$(wc -l <<<"$hooks")" -gt 400 ]; then
+                  hooks="$(head -400 <<<"$hooks")
+          (Truncated to the first 400 lines; see the release diff for the rest.)"
+                fi
+                # GitHub caps a pull request body at 65,536 characters
+                if [ "${#stat}" -gt 8000 ]; then
+                  stat="${stat:0:8000}
+          (Truncated; see the release diff for every file.)"
+                fi
+                if [ "${#hooks}" -gt 50000 ]; then
+                  hooks="${hooks:0:50000}
+          (Truncated; see the release diff for the rest.)"
+                fi
+                hooks=${hooks:-No changes.}
+              else
+                stat="Comparison unavailable: couldn't diff $old against $new."
+                hooks="Comparison unavailable: couldn't diff $old against $new. Review the release diff instead."
+              fi
+              details=$(cat <<DETAILS
+          <details><summary>Files changed in the plugin</summary>
+
+          \`\`\`
+          $stat
+          \`\`\`
+          </details>
+
+          ### Hooks, MCP servers and manifest
+
+          \`\`\`diff
+          $hooks
+          \`\`\`
+          DETAILS
+          )
+            else
+              # Private plugin, or one that couldn't be reached: this pull request
+              # is public, so link to the diff instead of copying it here.
+              details="Comparison unavailable: the plugin's repository is private or couldn't be reached, so its changes aren't copied here. Review hooks, MCP servers and manifest changes in the release diff."
+            fi
+            body=$(cat <<BODY
+          Moves \`$name\` from \`$old\` to \`$new\` in both marketplaces, pinned to commit \`${sha:0:7}\`.
+
+          Release diff: $compare
+
+          Review what the plugin will run before merging. Its hooks run in Claude Code as soon as the update installs.
+
+          $details
+          BODY
+          )
+            if gh pr view "$branch" --json state --jq .state 2>/dev/null | grep -q OPEN; then
+              gh pr edit "$branch" --title "Bump $name to $new" --body "$body"
+            else
+              gh pr create --base main --head "$branch" --title "Bump $name to $new" --body "$body"
+            fi
+
+            # Close this workflow's older pull requests for the plugin, pointing
+            # to this one. One someone added commits to stays open for them.
+            number=$(gh pr view "$branch" --json number --jq .number)
+            gh pr list --state open --author app/github-actions --limit 100 --json number,headRefName \
+              --jq ".[] | select(.headRefName | startswith(\"bump/$name/\")) | select(.headRefName != \"$branch\") | \"\(.number) \(.headRefName)\"" |
+            while read -r stale stale_branch; do
+              if git fetch -q origin "refs/heads/$stale_branch" 2>/dev/null && [ "$(hand_made FETCH_HEAD)" -gt 0 ]; then
+                gh pr comment "$stale" --body "Superseded by #$number, which moves \`$name\` to \`$new\`. Left open because it has commits added by hand; close it once they're carried over or no longer needed."
+              else
+                gh pr close "$stale" --delete-branch --comment "Superseded by #$number, which moves \`$name\` to \`$new\`."
+              fi
+            done
+          done < "$RUNNER_TEMP/bumps.jsonl"
