@@ -23,9 +23,12 @@ jobs:
   bump:
     runs-on: ubuntu-latest
     steps:
+      # No persisted credentials: checkout's GITHUB_TOKEN header would take
+      # precedence over PLUGIN_BUMP_TOKEN when reading private plugins.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Find newer releases
         id: find
@@ -44,6 +47,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           while IFS= read -r bump; do
@@ -58,19 +62,21 @@ jobs:
             git push -q --force origin "$branch"
 
             # What the release changes in the plugin, hooks and MCP servers in full
-            upstream="$RUNNER_TEMP/upstream-$name"
-            git clone -q --filter=blob:none --no-checkout "$url" "$upstream"
-            scope="${path:-.}"
-            stat=$(git -C "$upstream" diff --stat "$old" "$new" -- "$scope" | tail -40)
-            hooks=$(git -C "$upstream" diff "$old" "$new" -- "$scope/hooks" "$scope/.mcp.json" "$scope/.claude-plugin" "$scope/.codex-plugin" | head -400)
             repo=${url#https://github.com/}; repo=${repo%.git}
-            body=$(cat <<BODY
-          Moves \`$name\` from \`$old\` to \`$new\` in both marketplaces, pinned to commit \`${sha:0:7}\`.
-
-          Release diff: https://github.com/$repo/compare/$old...$new
-
-          Review what the plugin will run before merging. Its hooks run in Claude Code as soon as the update installs.
-
+            compare="https://github.com/$repo/compare/$old...$new"
+            if GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 git ls-remote "$url" HEAD >/dev/null 2>&1; then
+              upstream="$RUNNER_TEMP/upstream-$name"
+              scope="${path:-.}"
+              if git clone -q --filter=blob:none --no-checkout "$url" "$upstream" \
+                && stat=$(git -C "$upstream" diff --stat "$old" "$new" -- "$scope") \
+                && hooks=$(git -C "$upstream" diff "$old" "$new" -- "$scope/hooks" "$scope/.mcp.json" "$scope/.claude-plugin" "$scope/.codex-plugin"); then
+                stat=$(tail -40 <<<"$stat")
+                hooks=$(head -400 <<<"${hooks:-No changes.}")
+              else
+                stat="Comparison unavailable: couldn't diff $old against $new."
+                hooks="Comparison unavailable: couldn't diff $old against $new. Review the release diff instead."
+              fi
+              details=$(cat <<DETAILS
           <details><summary>Files changed in the plugin</summary>
 
           \`\`\`
@@ -81,8 +87,23 @@ jobs:
           ### Hooks, MCP servers and manifest
 
           \`\`\`diff
-          ${hooks:-No changes.}
+          $hooks
           \`\`\`
+          DETAILS
+          )
+            else
+              # Private plugin: this pull request is public, so link to the diff
+              # (readable to those with access) instead of copying it here.
+              details="The plugin's repository is private, so its changes aren't copied here. Review hooks, MCP servers and manifest changes in the release diff."
+            fi
+            body=$(cat <<BODY
+          Moves \`$name\` from \`$old\` to \`$new\` in both marketplaces, pinned to commit \`${sha:0:7}\`.
+
+          Release diff: $compare
+
+          Review what the plugin will run before merging. Its hooks run in Claude Code as soon as the update installs.
+
+          $details
           BODY
           )
             if gh pr view "$branch" --json state --jq .state 2>/dev/null | grep -q OPEN; then
