@@ -1,0 +1,93 @@
+name: Bump plugins
+
+# Each plugin stays on the release pinned here until someone moves the pin.
+# Once a week this opens one pull request per plugin with a newer release
+# tag, updating ref (and sha, where a plugin is pinned to one) in both
+# marketplaces, with what changed in the plugin's hooks, so the update gets
+# a human look before it reaches anyone.
+
+on:
+  schedule:
+    - cron: "0 13 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: bump-plugins
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Find newer releases
+        id: find
+        env:
+          # Optional: a token that can read sendasorg/skills, which is private.
+          # Without it that plugin is skipped and the run says so.
+          PRIVATE_REPOS_TOKEN: ${{ secrets.PLUGIN_BUMP_TOKEN }}
+        run: |
+          if [ -n "$PRIVATE_REPOS_TOKEN" ]; then
+            git config --global url."https://x-access-token:${PRIVATE_REPOS_TOKEN}@github.com/".insteadOf "https://github.com/"
+          fi
+          python3 scripts/bump.py > "$RUNNER_TEMP/bumps.jsonl"
+          cat "$RUNNER_TEMP/bumps.jsonl"
+
+      - name: Open a pull request per plugin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          while IFS= read -r bump; do
+            [ -n "$bump" ] || continue
+            name=$(jq -r .name <<<"$bump"); url=$(jq -r .url <<<"$bump"); path=$(jq -r .path <<<"$bump")
+            old=$(jq -r .old_ref <<<"$bump"); new=$(jq -r .new_ref <<<"$bump"); sha=$(jq -r .new_sha <<<"$bump")
+            branch="bump/$name"
+
+            git switch -q -C "$branch" origin/main
+            python3 scripts/bump.py --apply "$name" "$new" "$sha"
+            git commit -q -am "Bump $name to $new"
+            git push -q --force origin "$branch"
+
+            # What the release changes in the plugin, hooks and MCP servers in full
+            upstream="$RUNNER_TEMP/upstream-$name"
+            git clone -q --filter=blob:none --no-checkout "$url" "$upstream"
+            scope="${path:-.}"
+            stat=$(git -C "$upstream" diff --stat "$old" "$new" -- "$scope" | tail -40)
+            hooks=$(git -C "$upstream" diff "$old" "$new" -- "$scope/hooks" "$scope/.mcp.json" "$scope/.claude-plugin" "$scope/.codex-plugin" | head -400)
+            repo=${url#https://github.com/}; repo=${repo%.git}
+            body=$(cat <<BODY
+          Moves \`$name\` from \`$old\` to \`$new\` in both marketplaces, pinned to commit \`${sha:0:7}\`.
+
+          Release diff: https://github.com/$repo/compare/$old...$new
+
+          Review what the plugin will run before merging. Its hooks run in Claude Code as soon as the update installs.
+
+          <details><summary>Files changed in the plugin</summary>
+
+          \`\`\`
+          $stat
+          \`\`\`
+          </details>
+
+          ### Hooks, MCP servers and manifest
+
+          \`\`\`diff
+          ${hooks:-No changes.}
+          \`\`\`
+          BODY
+          )
+            if gh pr view "$branch" --json state --jq .state 2>/dev/null | grep -q OPEN; then
+              gh pr edit "$branch" --title "Bump $name to $new" --body "$body"
+            else
+              gh pr create --base main --head "$branch" --title "Bump $name to $new" --body "$body"
+            fi
+          done < "$RUNNER_TEMP/bumps.jsonl"

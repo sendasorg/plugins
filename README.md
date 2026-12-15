@@ -42,6 +42,8 @@ Installing the private plugin clones `sendasorg/skills` with your own git creden
 
 A plugin's own repository tags each release (`vX.Y.Z`). To publish a release here, update that plugin's `ref` in both `.claude-plugin/marketplace.json` (Claude Code) and `.agents/plugins/marketplace.json` (Codex). Keep the two files listing the same plugins at the same refs.
 
+Every Monday the Bump plugins workflow (`.github/workflows/bump.yml`) does this for you. It opens one pull request per plugin with a newer release tag, moving `ref`, and `sha` where there is one, in both files, and shows what the release changes in the plugin's hooks, MCP servers and manifest. Review and merge it like any other change; run it by hand from the Actions tab. It needs "Allow GitHub Actions to create and approve pull requests" on in the repository's Actions settings, and a `PLUGIN_BUMP_TOKEN` secret that can read `sendasorg/skills`, without which that private plugin is skipped. `scripts/bump.py` lists the pending bumps locally.
+
 If you previously added `sendasorg/skills` as the `sendasorg` marketplace, re-point that marketplace here; the plugin ids stay the same:
 
 ```sh
