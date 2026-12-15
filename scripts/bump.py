@@ -3,7 +3,8 @@
 
 Reads both marketplace files, looks up each plugin's tags with `git ls-remote`,
 and for every plugin with a newer release prints one JSON line:
-{"name", "url", "path", "old_ref", "new_ref", "new_sha"}.
+{"name", "url", "path", "old_ref", "old_sha", "new_ref", "new_sha"},
+with old_sha null when the plugin is pinned only to a tag.
 With --apply NAME NEW_REF NEW_SHA it rewrites that plugin's ref (and sha, when
 it is pinned to one) in both files instead. Standard library only.
 """
@@ -27,7 +28,7 @@ def plugins():
             else:
                 url = source.get("url")
             if url and source.get("ref"):
-                yield plugin["name"], url, source.get("path", ""), source["ref"]
+                yield plugin["name"], url, source.get("path", ""), source["ref"], source.get("sha")
 
 
 def tags(url):
@@ -64,7 +65,7 @@ def newest(ref, available):
 
 
 def check():
-    for name, url, path, ref in plugins():
+    for name, url, path, ref, pinned in plugins():
         available = tags(url)
         if available is None:
             print(f"skip {name}: can't list tags at {url}", file=sys.stderr)
@@ -72,6 +73,7 @@ def check():
         new = newest(ref, available)
         if new:
             print(json.dumps({"name": name, "url": url, "path": path, "old_ref": ref,
+                              "old_sha": pinned,
                               "new_ref": new, "new_sha": available[new]}))
 
 

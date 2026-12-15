@@ -56,7 +56,7 @@ jobs:
           while IFS= read -r bump; do
             [ -n "$bump" ] || continue
             name=$(jq -r .name <<<"$bump"); url=$(jq -r .url <<<"$bump"); path=$(jq -r .path <<<"$bump")
-            old=$(jq -r .old_ref <<<"$bump"); new=$(jq -r .new_ref <<<"$bump"); sha=$(jq -r .new_sha <<<"$bump")
+            old=$(jq -r .old_ref <<<"$bump"); from=$(jq -r '.old_sha // .old_ref' <<<"$bump"); new=$(jq -r .new_ref <<<"$bump"); sha=$(jq -r .new_sha <<<"$bump")
             # One branch per release, so a newer one gets its own pull request
             # and replaces the older one below instead of rewriting it
             branch="bump/$name/$new"
@@ -68,7 +68,7 @@ jobs:
             if git fetch -q origin "refs/heads/$branch" 2>/dev/null; then
               lease=$(git rev-parse FETCH_HEAD)
               if [ "$(hand_made "$lease")" -gt 0 ]; then
-                echo "::warning::Skipping $name: $branch has commits added or amended by hand. Merge or close its pull request first."
+                echo "::warning::Skipping $name: $branch has commits added or amended by hand. Merge its pull request, or close it and delete the branch, first."
                 continue
               fi
             fi
@@ -83,13 +83,14 @@ jobs:
 
             # What the release changes in the plugin, hooks and MCP servers in full
             repo=${url#https://github.com/}; repo=${repo%.git}
-            compare="https://github.com/$repo/compare/$old...$new"
+            # From the commit actually pinned, where there is one: a tag can be moved
+            compare="https://github.com/$repo/compare/$from...$new"
             if GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 git ls-remote "$url" HEAD >/dev/null 2>&1; then
               upstream="$RUNNER_TEMP/upstream-$name"
               scope="${path:-.}"
               if git clone -q --filter=blob:none --no-checkout "$url" "$upstream" \
-                && stat=$(git -C "$upstream" diff --stat "$old" "$new" -- "$scope") \
-                && hooks=$(git -C "$upstream" diff "$old" "$new" -- "$scope/hooks" "$scope/.mcp.json" "$scope/.claude-plugin" "$scope/.codex-plugin"); then
+                && stat=$(git -C "$upstream" diff --stat "$from" "$new" -- "$scope") \
+                && hooks=$(git -C "$upstream" diff "$from" "$new" -- "$scope/hooks" "$scope/.mcp.json" "$scope/.claude-plugin" "$scope/.codex-plugin"); then
                 if [ "$(wc -l <<<"$stat")" -gt 40 ]; then
                   stat="$(tail -40 <<<"$stat")
           (Truncated to the last 40 lines; see the release diff for every file.)"
