@@ -30,6 +30,21 @@
       "author": {
         "name": "Sendas"
       }
+    },
+    {
+      "name": "impeccable",
+      "description": "Paul Bakaus's design skill for frontend work: shape, critique, audit, polish and animate UI, with anti-pattern detection. Third-party, Apache 2.0.",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/pbakaus/impeccable.git",
+        "path": "plugin",
+        "ref": "skill-v4.13.18",
+        "sha": "a298c522abcf1b4640b05982050d46b808d155df"
+      },
+      "author": {
+        "name": "Paul Bakaus"
+      },
+      "homepage": "https://impeccable.style"
     }
   ]
 }
