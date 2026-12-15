@@ -92,9 +92,9 @@ jobs:
           DETAILS
           )
             else
-              # Private plugin: this pull request is public, so link to the diff
-              # (readable to those with access) instead of copying it here.
-              details="The plugin's repository is private, so its changes aren't copied here. Review hooks, MCP servers and manifest changes in the release diff."
+              # Private plugin, or one that couldn't be reached: this pull request
+              # is public, so link to the diff instead of copying it here.
+              details="Comparison unavailable: the plugin's repository is private or couldn't be reached, so its changes aren't copied here. Review hooks, MCP servers and manifest changes in the release diff."
             fi
             body=$(cat <<BODY
           Moves \`$name\` from \`$old\` to \`$new\` in both marketplaces, pinned to commit \`${sha:0:7}\`.
