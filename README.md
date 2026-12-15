@@ -45,6 +45,8 @@ Installing the private plugin clones `sendasorg/skills` with your own git creden
 
 A plugin's own repository tags each release (`vX.Y.Z`). To publish a release here, update that plugin's `ref` in both `.claude-plugin/marketplace.json` (Claude Code) and `.agents/plugins/marketplace.json` (Codex). Keep the two files listing the same plugins at the same refs.
 
+A third-party plugin, such as `impeccable`, is also pinned to a commit with a `sha` next to its `ref`, since a tag in someone else's repository can be moved. When you update its `ref`, set `sha` in both files to the commit the new tag points to (`git ls-remote <url> 'refs/tags/<tag>^{}'`, or the tag itself for a lightweight tag), then review the plugin's hooks at that commit.
+
 If you previously added `sendasorg/skills` as the `sendasorg` marketplace, re-point that marketplace here; the plugin ids stay the same:
 
 ```sh
