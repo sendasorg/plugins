@@ -38,7 +38,8 @@
         "source": "git-subdir",
         "url": "https://github.com/pbakaus/impeccable.git",
         "path": "plugin",
-        "ref": "skill-v4.13.18"
+        "ref": "skill-v4.13.18",
+        "sha": "a298c522abcf1b4640b05982050d46b808d155df"
       },
       "author": {
         "name": "Paul Bakaus"
