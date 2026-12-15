@@ -62,7 +62,7 @@ jobs:
             lease=""
             if git fetch -q origin "refs/heads/$branch" 2>/dev/null; then
               lease=$(git rev-parse FETCH_HEAD)
-              added=$(git log --format='%ae%n%ce' "origin/main..$lease" | grep -vcF "41898282+github-actions[bot]@users.noreply.github.com" || true)
+              added=$(git log --format='%ae%n%ce' "origin/main..$lease" | grep -Fvxc "41898282+github-actions[bot]@users.noreply.github.com" || true)
               if [ "$added" -gt 0 ]; then
                 echo "::warning::Skipping $name: $branch has commits added or amended by hand. Merge or close its pull request first."
                 continue
