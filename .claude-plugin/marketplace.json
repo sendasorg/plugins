@@ -12,7 +12,7 @@
         "source": "git-subdir",
         "url": "https://github.com/sendasorg/cheque.git",
         "path": "plugins/cheque",
-        "ref": "v0.2.0"
+        "ref": "v0.2.1"
       },
       "author": {
         "name": "Sendas"
