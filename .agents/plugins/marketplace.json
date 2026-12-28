@@ -16,7 +16,7 @@
     },
     {
       "name": "impeccable",
-      "source": { "source": "url", "url": "https://github.com/pbakaus/impeccable.git", "ref": "skill-v4.13.18", "sha": "a298c522abcf1b4640b05982050d46b808d155df", "path": "plugin" },
+      "source": { "source": "url", "url": "https://github.com/pbakaus/impeccable.git", "ref": "skill-v4.13.22", "sha": "0e1a11e3f501388468b5d9949534f95a45dbb554", "path": "plugin" },
       "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
       "category": "Design"
     }
